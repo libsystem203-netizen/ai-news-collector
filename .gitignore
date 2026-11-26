@@ -1,0 +1,10 @@
+# 환경변수/비밀값
+.env
+
+# 로컬 DB (사용자 계정·세션 포함)
+news.db
+*.db
+
+# Python
+__pycache__/
+*.pyc

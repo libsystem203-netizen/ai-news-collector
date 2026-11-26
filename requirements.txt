@@ -1,0 +1,5 @@
+fastapi
+uvicorn
+feedparser
+anthropic
+python-dotenv

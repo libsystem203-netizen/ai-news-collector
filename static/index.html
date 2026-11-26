@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI News Collector</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f6f7f9; --card:#fff; --text:#1a1d21; --muted:#6b7280; --accent:#4f46e5; --border:#e5e7eb; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#111317; --card:#1b1e24; --text:#e8eaed; --muted:#9aa0a6; --accent:#818cf8; --border:#2c3038; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, "Malgun Gothic", sans-serif; background:var(--bg); color:var(--text); }
+  header { position:sticky; top:0; z-index:1; display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding:14px 24px; background:var(--card); border-bottom:1px solid var(--border); }
+  h1 { font-size:18px; margin:0; margin-right:auto; }
+  select, button { font:inherit; padding:7px 12px; border-radius:8px; border:1px solid var(--border); background:var(--card); color:var(--text); }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); cursor:pointer; }
+  button:disabled { opacity:.6; cursor:wait; }
+  #status { padding:10px 24px; font-size:13px; color:var(--muted); white-space:pre-wrap; }
+  #grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); gap:16px; padding:8px 24px 32px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:8px; }
+  .meta { display:flex; justify-content:space-between; font-size:12px; color:var(--muted); }
+  .source { color:var(--accent); font-weight:600; }
+  .card h2 { font-size:16px; margin:0; line-height:1.4; }
+  .card p { margin:0; font-size:14px; line-height:1.55; }
+  .card .en { font-size:12px; color:var(--muted); }
+  .card a.link { font-size:13px; color:var(--accent); text-decoration:none; }
+  .actions { margin-top:auto; display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .actions button, .actions a.saved { font-size:12px; padding:4px 10px; }
+  .actions a.saved { color:#16a34a; text-decoration:none; border:1px solid #16a34a; border-radius:8px; }
+  .raw { opacity:.85; }
+  .badge { display:inline-block; align-self:flex-start; font-size:11px; padding:2px 8px; border-radius:999px; border:1px solid var(--accent); color:var(--accent); }
+  [hidden] { display:none !important; }
+  #chips { display:flex; flex-wrap:wrap; gap:8px; padding:4px 24px 12px; }
+  .chip { cursor:pointer; border-radius:999px; padding:5px 14px; font-size:13px; }
+  .chip.active { background:var(--accent); color:#fff; border-color:var(--accent); }
+  dialog { width:min(560px, 92vw); border:1px solid var(--border); border-radius:12px; background:var(--card); color:var(--text); padding:20px; }
+  dialog::backdrop { background:rgba(0,0,0,.45); }
+  dialog h3 { margin:0 0 4px; }
+  dialog .hint { margin:0 0 12px; font-size:12px; color:var(--muted); }
+  dialog input { font:inherit; padding:7px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); min-width:0; }
+  .catrow, #catAdd { display:flex; gap:6px; margin-bottom:8px; }
+  .catrow .n, #catAdd #newName { width:130px; flex:none; }
+  .catrow .d, #catAdd #newDesc { flex:1; }
+  dialog .err { color:#dc2626; font-size:13px; min-height:1.2em; }
+  .dlgfoot { text-align:right; margin-top:8px; }
+  .reclass { display:flex; flex-direction:column; gap:6px; border-top:1px solid var(--border); padding-top:12px; margin-top:8px; }
+  .reclass .hint { margin:0; }
+  .feedrow { display:flex; gap:6px; margin-bottom:8px; }
+  .feedrow .n, #feedAdd #newFeedName { width:140px; flex:none; }
+  .feedrow .u, #feedAdd #newFeedUrl { flex:1; }
+  #feedAdd { display:flex; gap:6px; margin-bottom:8px; }
+  #auth { max-width:340px; margin:12vh auto; padding:24px; background:var(--card); border:1px solid var(--border); border-radius:12px; display:flex; flex-direction:column; gap:12px; }
+  #auth h1 { text-align:center; }
+  #auth input { font:inherit; padding:9px 12px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); }
+  #auth .err { color:#dc2626; font-size:13px; min-height:1.2em; }
+  #auth .switch { font-size:13px; color:var(--muted); text-align:center; }
+  #auth .switch a { color:var(--accent); cursor:pointer; }
+  #who { font-size:13px; color:var(--muted); }
+</style>
+</head>
+<body>
+<form id="auth" hidden>
+  <h1>AI News Collector</h1>
+  <input id="username" placeholder="아이디" autocomplete="username" required>
+  <input id="password" type="password" placeholder="비밀번호 (8자 이상)" autocomplete="current-password" required>
+  <div id="authErr" class="err"></div>
+  <button id="authSubmit" class="primary" type="submit">로그인</button>
+  <div class="switch"><span id="switchText">계정이 없나요?</span> <a id="switchLink">회원가입</a></div>
+</form>
+<div id="app" hidden>
+<header>
+  <h1>AI News Collector</h1>
+  <span id="who"></span>
+  <select id="source"><option value="">전체 소스</option></select>
+  <button id="manageFeeds">소스 관리</button>
+  <button id="manage">카테고리 관리</button>
+  <button id="refresh" class="primary">뉴스 가져오기</button>
+  <button id="logout">로그아웃</button>
+</header>
+<div id="status"></div>
+<nav id="chips"></nav>
+<main id="grid"></main>
+<dialog id="catDialog">
+  <h3>카테고리 관리</h3>
+  <p class="hint">설명은 AI가 새 기사를 분류할 때 기준으로 쓰입니다. 새로 만든 카테고리는 앞으로 가져오는 기사부터 적용됩니다.</p>
+  <div id="catList"></div>
+  <form id="catAdd">
+    <input id="newName" placeholder="새 카테고리 이름" maxlength="20" required>
+    <input id="newDesc" placeholder="설명 (분류 기준)" maxlength="100">
+    <button class="primary" type="submit">추가</button>
+  </form>
+  <div id="catErr" class="err"></div>
+  <div class="reclass">
+    <strong>다시 분류</strong>
+    <span class="hint">카테고리를 바꾼 뒤, 이미 요약된 기사를 현재 카테고리 기준으로 다시 분류합니다. (한 번에 최대 100건, API 호출 비용 발생)</span>
+    <div>
+      <button id="reUnclassified" type="button">미분류 기사만</button>
+      <button id="reAll" type="button">전체 기사</button>
+    </div>
+    <div id="reMsg" class="hint"></div>
+  </div>
+  <div class="dlgfoot"><button id="catClose" type="button">닫기</button></div>
+</dialog>
+<dialog id="feedDialog">
+  <h3>소스 관리</h3>
+  <p class="hint">'뉴스 가져오기'를 누르면 아래 RSS 소스에서 기사를 가져옵니다.</p>
+  <div id="feedList"></div>
+  <form id="feedAdd">
+    <input id="newFeedName" placeholder="소스 이름" maxlength="40" required>
+    <input id="newFeedUrl" placeholder="RSS 주소 (https://…)" maxlength="500" required>
+    <button class="primary" type="submit">추가</button>
+  </form>
+  <div id="feedErr" class="err"></div>
+  <div class="dlgfoot"><button id="feedClose" type="button">닫기</button></div>
+</dialog>
+</div>
+<script>
+let articles = [];
+const $ = id => document.getElementById(id);
+
+function fmtDate(ts) {
+  return new Date(ts * 1000).toLocaleString("ko-KR", { month:"numeric", day:"numeric", hour:"2-digit", minute:"2-digit" });
+}
+
+function render() {
+  const src = $("source").value;
+  const grid = $("grid");
+  grid.replaceChildren();
+  renderChips(src);
+  for (const a of articles.filter(a => (!src || a.source === src) && (!currentCat || a.category === currentCat))) {
+    const card = document.createElement("article");
+    card.className = "card" + (a.summarized ? "" : " raw");
+    const meta = document.createElement("div"); meta.className = "meta";
+    const s = document.createElement("span"); s.className = "source"; s.textContent = a.source;
+    const d = document.createElement("span"); d.textContent = fmtDate(a.published);
+    meta.append(s, d);
+    const badge = document.createElement("span"); badge.className = "badge"; badge.textContent = a.category;
+    const h = document.createElement("h2"); h.textContent = a.title;
+    const p = document.createElement("p"); p.textContent = a.summary;
+    card.append(meta, badge, h, p);
+    if (a.summarized && a.title_en !== a.title) {
+      const en = document.createElement("div"); en.className = "en"; en.textContent = a.title_en; card.append(en);
+    }
+    const l = document.createElement("a"); l.className = "link"; l.href = a.url; l.target = "_blank"; l.rel = "noopener noreferrer"; l.textContent = "원문 보기 →";
+    const actions = document.createElement("div"); actions.className = "actions";
+    actions.append(l, notionControl(a));
+    card.append(actions);
+    grid.append(card);
+  }
+}
+
+let signupMode = false;
+const UNCLASSIFIED = "미분류";
+let categories = [];
+let feeds = [];
+let currentCat = "";
+
+async function feedRequest(path, method, body) {
+  $("feedErr").textContent = "";
+  const res = await api(path, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) { $("feedErr").textContent = data.detail || "요청에 실패했습니다."; return null; }
+  await load();
+  return data;
+}
+
+function renderFeedList() {
+  const list = $("feedList");
+  list.replaceChildren();
+  for (const f of feeds) {
+    const row = document.createElement("div"); row.className = "feedrow";
+    const n = document.createElement("input"); n.className = "n"; n.value = f.name; n.maxLength = 40;
+    const u = document.createElement("input"); u.className = "u"; u.value = f.url; u.maxLength = 500;
+    const save = document.createElement("button"); save.type = "button"; save.textContent = "저장";
+    save.onclick = () => feedRequest(`/api/feeds/${f.id}`, "PUT", { name: n.value, url: u.value });
+    const del = document.createElement("button"); del.type = "button"; del.textContent = "삭제";
+    del.onclick = async () => {
+      const cnt = articles.filter(a => a.source === f.name).length;
+      if (!confirm(`'${f.name}' 소스를 삭제할까요?`)) return;
+      const purge = cnt > 0 && confirm(`이미 저장된 이 소스의 기사 ${cnt}건도 함께 삭제할까요?\n[확인] 기사도 삭제 / [취소] 기사는 남김`);
+      feedRequest(`/api/feeds/${f.id}?purge=${purge}`, "DELETE");
+    };
+    row.append(n, u, save, del);
+    list.append(row);
+  }
+}
+
+async function reclassify(scope) {
+  $("reMsg").textContent = "분류 중…";
+  $("reUnclassified").disabled = $("reAll").disabled = true;
+  try {
+    const res = await api("/api/reclassify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ scope }),
+    });
+    const r = await res.json().catch(() => ({}));
+    if (!res.ok) { $("reMsg").textContent = "⚠ " + (r.detail || res.status); return; }
+    let msg = `${r.checked}건 확인, ${r.changed}건 카테고리가 바뀌었습니다.`;
+    if (r.limited) msg += " 최대 건수에 도달했습니다. 남은 기사가 있으면 한 번 더 실행하세요.";
+    if (r.errors.length) msg += `\n⚠ 실패 ${r.errors.length}건: ` + r.errors[0];
+    $("reMsg").textContent = msg;
+    await load();
+  } catch (e) {
+    $("reMsg").textContent = "⚠ " + e.message;
+  } finally {
+    $("reUnclassified").disabled = $("reAll").disabled = false;
+  }
+}
+
+function renderChips(src) {
+  const pool = articles.filter(a => !src || a.source === src);
+  const count = name => pool.filter(a => a.category === name).length;
+  const items = [["", `전체 (${pool.length})`], ...categories.map(c => [c.name, `${c.name} (${count(c.name)})`])];
+  if (count(UNCLASSIFIED)) items.push([UNCLASSIFIED, `${UNCLASSIFIED} (${count(UNCLASSIFIED)})`]);
+  const nav = $("chips");
+  nav.replaceChildren();
+  for (const [value, label] of items) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "chip" + (value === currentCat ? " active" : ""); b.textContent = label;
+    b.onclick = () => { currentCat = value; render(); };
+    nav.append(b);
+  }
+}
+
+function notionControl(a) {
+  if (a.notion_saved) {
+    if (!a.notion_url) { const s = document.createElement("span"); s.textContent = "Notion 저장됨 ✓"; return s; }
+    const link = document.createElement("a");
+    link.className = "saved"; link.href = a.notion_url; link.target = "_blank"; link.rel = "noopener noreferrer";
+    link.textContent = "Notion 저장됨 ✓";
+    return link;
+  }
+  const btn = document.createElement("button");
+  btn.type = "button"; btn.textContent = "Notion 저장";
+  btn.onclick = async () => {
+    btn.disabled = true; btn.textContent = "저장 중…";
+    try {
+      const res = await api("/api/notion/save", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: a.url }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || res.status);
+      a.notion_saved = true; a.notion_url = data.page_url || "";
+      btn.replaceWith(notionControl(a));
+    } catch (e) {
+      $("status").textContent = "⚠ Notion 저장 실패: " + e.message;
+      btn.disabled = false; btn.textContent = "Notion 저장";
+    }
+  };
+  return btn;
+}
+
+async function catRequest(path, method, body) {
+  $("catErr").textContent = "";
+  const res = await api(path, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) { $("catErr").textContent = data.detail || "요청에 실패했습니다."; return null; }
+  await load();
+  return data;
+}
+
+function renderCatList() {
+  const list = $("catList");
+  list.replaceChildren();
+  for (const c of categories) {
+    const row = document.createElement("div"); row.className = "catrow";
+    const n = document.createElement("input"); n.className = "n"; n.value = c.name; n.maxLength = 20;
+    const d = document.createElement("input"); d.className = "d"; d.value = c.description; d.maxLength = 100; d.placeholder = "설명";
+    const save = document.createElement("button"); save.type = "button"; save.textContent = "저장";
+    save.onclick = () => catRequest(`/api/categories/${c.id}`, "PUT", { name: n.value, description: d.value });
+    const del = document.createElement("button"); del.type = "button"; del.textContent = "삭제";
+    del.onclick = () => {
+      const cnt = articles.filter(a => a.category === c.name).length;
+      if (confirm(`'${c.name}' 카테고리를 삭제할까요?` + (cnt ? `\n해당 기사 ${cnt}건은 '${UNCLASSIFIED}'로 이동합니다.` : "")))
+        catRequest(`/api/categories/${c.id}`, "DELETE");
+    };
+    row.append(n, d, save, del);
+    list.append(row);
+  }
+}
+
+function showAuth() {
+  $("app").hidden = true; $("auth").hidden = false;
+  $("password").value = ""; $("authErr").textContent = "";
+}
+
+function setMode(signup) {
+  signupMode = signup;
+  $("authSubmit").textContent = signup ? "회원가입" : "로그인";
+  $("switchText").textContent = signup ? "이미 계정이 있나요?" : "계정이 없나요?";
+  $("switchLink").textContent = signup ? "로그인" : "회원가입";
+  $("password").autocomplete = signup ? "new-password" : "current-password";
+  $("authErr").textContent = "";
+}
+
+async function enter(username) {
+  $("auth").hidden = true; $("app").hidden = false;
+  $("who").textContent = username;
+  await load();
+}
+
+async function api(path, opts) {
+  const res = await fetch(path, opts);
+  if (res.status === 401 && !path.startsWith("/api/login")) { showAuth(); throw new Error("로그인이 필요합니다."); }
+  return res;
+}
+
+async function load() {
+  const res = await api("/api/news");
+  const data = await res.json();
+  articles = data.articles;
+  const sel = $("source"), cur = sel.value;
+  sel.replaceChildren(new Option("전체 소스", ""));
+  [...new Set(articles.map(a => a.source))].forEach(s => sel.append(new Option(s, s)));
+  sel.value = cur;
+  categories = data.categories;
+  feeds = data.feeds;
+  if ($("feedDialog").open) renderFeedList();
+  if (currentCat && currentCat !== UNCLASSIFIED && !categories.some(c => c.name === currentCat)) currentCat = "";
+  render();
+  if ($("catDialog").open) renderCatList();
+  if (!articles.length) $("status").textContent = "저장된 뉴스가 없습니다. '뉴스 가져오기'를 눌러 수집하세요.";
+}
+
+$("refresh").onclick = async () => {
+  const btn = $("refresh");
+  btn.disabled = true; btn.textContent = "수집/요약 중…";
+  $("status").textContent = "";
+  try {
+    const res = await api("/api/refresh", { method: "POST" });
+    const r = await res.json();
+    let msg = `새 기사 ${r.new}건, 요약 ${r.summarized}건`;
+    if (r.errors.length) msg += "\n⚠ " + r.errors.join("\n⚠ ");
+    $("status").textContent = msg;
+  } catch (e) {
+    $("status").textContent = "뉴스 가져오기 실패: " + e;
+  } finally {
+    try { await load(); window.scrollTo({ top: 0, behavior: "smooth" }); } catch (_) { /* 로그인 만료 시 로그인 화면이 이미 표시됨 */ }
+    btn.disabled = false; btn.textContent = "뉴스 가져오기";
+  }
+};
+$("source").onchange = render;
+$("manage").onclick = () => { $("catErr").textContent = ""; renderCatList(); $("catDialog").showModal(); };
+$("catClose").onclick = () => $("catDialog").close();
+$("reUnclassified").onclick = () => reclassify("unclassified");
+$("reAll").onclick = () => { if (confirm("모든 요약된 기사를 다시 분류할까요? (최대 100건, API 비용 발생)")) reclassify("all"); };
+$("manageFeeds").onclick = () => { $("feedErr").textContent = ""; renderFeedList(); $("feedDialog").showModal(); };
+$("feedClose").onclick = () => $("feedDialog").close();
+$("feedAdd").onsubmit = async e => {
+  e.preventDefault();
+  if (await feedRequest("/api/feeds", "POST", { name: $("newFeedName").value, url: $("newFeedUrl").value })) {
+    $("newFeedName").value = ""; $("newFeedUrl").value = "";
+  }
+};
+$("catAdd").onsubmit = async e => {
+  e.preventDefault();
+  if (await catRequest("/api/categories", "POST", { name: $("newName").value, description: $("newDesc").value })) {
+    $("newName").value = ""; $("newDesc").value = "";
+  }
+};
+
+$("switchLink").onclick = () => setMode(!signupMode);
+
+$("auth").onsubmit = async e => {
+  e.preventDefault();
+  $("authErr").textContent = "";
+  const res = await fetch(signupMode ? "/api/signup" : "/api/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username: $("username").value.trim(), password: $("password").value }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) { $("authErr").textContent = data.detail || "요청에 실패했습니다."; return; }
+  await enter(data.username);
+};
+
+$("logout").onclick = async () => {
+  await fetch("/api/logout", { method: "POST" });
+  showAuth();
+};
+
+(async () => {
+  const res = await fetch("/api/me");
+  if (res.ok) await enter((await res.json()).username); else showAuth();
+})();
+</script>
+</body>
+</html>
