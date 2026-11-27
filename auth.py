@@ -1,84 +1,51 @@
-import hashlib
-import hmac
+"""Clerk 세션 토큰(JWT) 검증. 로그인/회원가입은 Clerk가 처리하고, 백엔드는 토큰만 확인한다."""
+
+import base64
 import os
-import re
-import secrets
-import time
+from functools import lru_cache
 
-from fastapi import Cookie, HTTPException
+import jwt
+from fastapi import Cookie, Header, HTTPException
 
-import db
-
-COOKIE = "session"
-SESSION_TTL = 30 * 86400
-USERNAME_RE = re.compile(r"^[A-Za-z0-9_]{3,32}$")
-MIN_PASSWORD = 8
+COOKIE = "__session"  # Clerk가 설정하는 세션 토큰 쿠키
 
 
-def _hash(password: str, salt: bytes) -> bytes:
-    return hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1, dklen=32)
+def _frontend_api() -> str:
+    """publishable key(pk_test_/pk_live_ + base64('<도메인>$'))에서 Clerk Frontend API 도메인을 꺼낸다."""
+    key = os.environ.get("CLERK_PUBLISHABLE_KEY") or os.environ.get("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", "")
+    if not key.startswith(("pk_test_", "pk_live_")):
+        raise RuntimeError("CLERK_PUBLISHABLE_KEY가 .env에 설정되지 않았습니다.")
+    encoded = key.split("_", 2)[2]
+    return base64.b64decode(encoded + "=" * (-len(encoded) % 4)).decode().rstrip("$")
 
 
-def _token_hash(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
+@lru_cache(maxsize=1)
+def _jwks() -> tuple[jwt.PyJWKClient, str]:
+    host = _frontend_api()
+    return jwt.PyJWKClient(f"https://{host}/.well-known/jwks.json", cache_keys=True), f"https://{host}"
 
 
-def validate(username: str, password: str) -> str | None:
-    if not USERNAME_RE.match(username):
-        return "아이디는 영문/숫자/밑줄 3~32자여야 합니다."
-    if len(password) < MIN_PASSWORD:
-        return f"비밀번호는 {MIN_PASSWORD}자 이상이어야 합니다."
-    return None
+def _verify(token: str) -> dict:
+    client, issuer = _jwks()
+    key = client.get_signing_key_from_jwt(token).key
+    return jwt.decode(token, key, algorithms=["RS256"], issuer=issuer, options={"verify_aud": False})
 
 
-def create_user(conn, username: str, password: str) -> int | None:
-    """Returns the new user id, or None if the username is taken."""
-    salt = os.urandom(16)
-    try:
-        cur = conn.execute(
-            "INSERT INTO users(username, salt, pw_hash, created) VALUES (?,?,?,?)",
-            (username, salt, _hash(password, salt), int(time.time())),
-        )
-    except Exception:  # UNIQUE violation
-        return None
-    return cur.lastrowid
-
-
-def verify_user(conn, username: str, password: str) -> int | None:
-    row = conn.execute("SELECT id, salt, pw_hash FROM users WHERE username=?", (username,)).fetchone()
-    if row is None:
-        _hash(password, b"\0" * 16)  # keep timing similar for unknown users
-        return None
-    return row["id"] if hmac.compare_digest(_hash(password, row["salt"]), row["pw_hash"]) else None
-
-
-def create_session(conn, user_id: int) -> str:
-    token = secrets.token_urlsafe(32)
-    now = int(time.time())
-    conn.execute("DELETE FROM sessions WHERE expires < ?", (now,))
-    conn.execute(
-        "INSERT INTO sessions(token_hash, user_id, expires) VALUES (?,?,?)",
-        (_token_hash(token), user_id, now + SESSION_TTL),
-    )
-    return token
-
-
-def delete_session(conn, token: str) -> None:
-    conn.execute("DELETE FROM sessions WHERE token_hash=?", (_token_hash(token),))
-
-
-def current_user(session: str | None = Cookie(default=None)) -> dict:
-    """FastAPI dependency: 401 unless the session cookie is valid."""
-    if session:
-        conn = db.connect()
+def current_user(
+    session: str | None = Cookie(default=None, alias=COOKIE),
+    authorization: str | None = Header(default=None),
+) -> dict:
+    """FastAPI dependency: 401 unless a valid Clerk session token is sent (cookie or Bearer)."""
+    token = session
+    if authorization and authorization.lower().startswith("bearer "):
+        token = authorization[7:].strip()
+    if token:
         try:
-            row = conn.execute(
-                "SELECT u.id, u.username FROM sessions s JOIN users u ON u.id = s.user_id "
-                "WHERE s.token_hash=? AND s.expires>?",
-                (_token_hash(session), int(time.time())),
-            ).fetchone()
-        finally:
-            conn.close()
-        if row:
-            return {"id": row["id"], "username": row["username"]}
+            claims = _verify(token)
+        except RuntimeError as e:  # 서버 설정 누락
+            raise HTTPException(status_code=500, detail=str(e))
+        except Exception:  # 만료/위조/JWKS 조회 실패 모두 미인증으로 처리
+            claims = None
+        if claims and claims.get("sub"):
+            return {"id": claims["sub"]}
     raise HTTPException(status_code=401, detail="로그인이 필요합니다.")

@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).parent / ".env")  # before importing modules that read env vars
 
-from fastapi import Cookie, Depends, FastAPI, HTTPException, Response
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
@@ -25,66 +25,6 @@ MAX_SUMMARIES_PER_REFRESH = 30
 @app.get("/")
 def index():
     return FileResponse(STATIC / "index.html")
-
-
-class Credentials(BaseModel):
-    username: str
-    password: str
-
-
-def _set_session(response: Response, token: str) -> None:
-    response.set_cookie(
-        auth.COOKIE, token, max_age=auth.SESSION_TTL, httponly=True, samesite="lax", path="/"
-    )
-
-
-@app.post("/api/signup")
-def signup(body: Credentials, response: Response):
-    error = auth.validate(body.username, body.password)
-    if error:
-        raise HTTPException(status_code=400, detail=error)
-    conn = db.connect()
-    try:
-        user_id = auth.create_user(conn, body.username, body.password)
-        if user_id is None:
-            raise HTTPException(status_code=409, detail="이미 사용 중인 아이디입니다.")
-        _set_session(response, auth.create_session(conn, user_id))
-        conn.commit()
-    finally:
-        conn.close()
-    return {"username": body.username}
-
-
-@app.post("/api/login")
-def login(body: Credentials, response: Response):
-    conn = db.connect()
-    try:
-        user_id = auth.verify_user(conn, body.username, body.password)
-        if user_id is None:
-            raise HTTPException(status_code=401, detail="아이디 또는 비밀번호가 올바르지 않습니다.")
-        _set_session(response, auth.create_session(conn, user_id))
-        conn.commit()
-    finally:
-        conn.close()
-    return {"username": body.username}
-
-
-@app.post("/api/logout")
-def logout(response: Response, session: str | None = Cookie(default=None)):
-    if session:
-        conn = db.connect()
-        try:
-            auth.delete_session(conn, session)
-            conn.commit()
-        finally:
-            conn.close()
-    response.delete_cookie(auth.COOKIE, path="/")
-    return {"ok": True}
-
-
-@app.get("/api/me")
-def me(user: dict = Depends(auth.current_user)):
-    return {"username": user["username"]}
 
 
 @app.get("/api/news", dependencies=[Depends(auth.current_user)])

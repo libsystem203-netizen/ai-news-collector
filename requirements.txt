@@ -3,3 +3,4 @@ uvicorn
 feedparser
 anthropic
 python-dotenv
+pyjwt[crypto]

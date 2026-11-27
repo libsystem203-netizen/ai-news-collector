@@ -41,18 +41,6 @@ CREATE TABLE IF NOT EXISTS notion_saves (
     page_url TEXT NOT NULL DEFAULT '',
     saved INTEGER NOT NULL
 );
-CREATE TABLE IF NOT EXISTS users (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    username TEXT NOT NULL UNIQUE,
-    salt BLOB NOT NULL,
-    pw_hash BLOB NOT NULL,
-    created INTEGER NOT NULL
-);
-CREATE TABLE IF NOT EXISTS sessions (
-    token_hash TEXT PRIMARY KEY,
-    user_id INTEGER NOT NULL REFERENCES users(id),
-    expires INTEGER NOT NULL
-);
 """
 
 

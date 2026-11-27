@@ -4,10 +4,10 @@ export class UnauthorizedError extends Error {
   }
 }
 
-/** fetch 래퍼. 401이면 UnauthorizedError를 던진다(로그인 요청 제외). */
+/** fetch 래퍼. 401이면 UnauthorizedError를 던진다. */
 export async function api(path: string, opts?: RequestInit): Promise<Response> {
   const res = await fetch(path, opts);
-  if (res.status === 401 && !path.startsWith("/api/login")) throw new UnauthorizedError();
+  if (res.status === 401) throw new UnauthorizedError();
   return res;
 }
 

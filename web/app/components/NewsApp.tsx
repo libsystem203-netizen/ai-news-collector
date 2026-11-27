@@ -1,20 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { UserButton, useAuth } from "@clerk/nextjs";
 import { UnauthorizedError, api, readJson } from "../api";
 import { UNCLASSIFIED, type NewsData } from "../types";
 import ArticleCard from "./ArticleCard";
-import AuthForm from "./AuthForm";
 import CategoryDialog from "./CategoryDialog";
 import FeedDialog from "./FeedDialog";
+import SignInGate from "./SignInGate";
 
 type RefreshResult = { new: number; summarized: number; errors: string[] };
 
 const EMPTY: NewsData = { summarizer: false, notion: false, categories: [], feeds: [], articles: [] };
 
 export default function NewsApp() {
-  // user: undefined = 확인 중, null = 로그아웃, string = 로그인
-  const [user, setUser] = useState<string | null | undefined>(undefined);
+  const { isLoaded, isSignedIn } = useAuth();
   const [data, setData] = useState<NewsData>(EMPTY);
   const [source, setSource] = useState("");
   const [cat, setCat] = useState("");
@@ -30,34 +30,17 @@ export default function NewsApp() {
       if (!d.articles.length) setStatus("저장된 뉴스가 없습니다. '뉴스 가져오기'를 눌러 수집하세요.");
       setCat((c) => (c && c !== UNCLASSIFIED && !d.categories.some((x) => x.name === c) ? "" : c));
     } catch (e) {
-      if (e instanceof UnauthorizedError) setUser(null);
+      if (e instanceof UnauthorizedError) setStatus("로그인 세션이 확인되지 않습니다. 새로고침 후 다시 로그인하세요.");
       else throw e;
     }
   }, []);
 
   useEffect(() => {
+    if (!isSignedIn) return;
     (async () => {
-      const res = await fetch("/api/me");
-      if (res.ok) {
-        const me = await readJson<{ username: string }>(res);
-        setUser(me.username);
-        await load();
-      } else {
-        setUser(null);
-      }
+      await load();
     })();
-  }, [load]);
-
-  async function enter(username: string) {
-    setUser(username);
-    await load();
-  }
-
-  async function logout() {
-    await fetch("/api/logout", { method: "POST" });
-    setUser(null);
-    setDialog(null);
-  }
+  }, [isSignedIn, load]);
 
   async function refresh() {
     setRefreshing(true);
@@ -86,8 +69,8 @@ export default function NewsApp() {
     }));
   }
 
-  if (user === undefined) return null;
-  if (user === null) return <AuthForm onDone={enter} />;
+  if (!isLoaded) return null;
+  if (!isSignedIn) return <SignInGate />;
 
   const sources = [...new Set(data.articles.map((a) => a.source))];
   const pool = data.articles.filter((a) => !source || a.source === source);
@@ -103,7 +86,6 @@ export default function NewsApp() {
     <>
       <header>
         <h1>AI News Collector</h1>
-        <span className="who">{user}</span>
         <select value={source} onChange={(e) => setSource(e.target.value)}>
           <option value="">전체 소스</option>
           {sources.map((s) => (
@@ -117,7 +99,7 @@ export default function NewsApp() {
         <button className="primary" disabled={refreshing} onClick={refresh}>
           {refreshing ? "수집/요약 중…" : "뉴스 가져오기"}
         </button>
-        <button onClick={logout}>로그아웃</button>
+        <UserButton />
       </header>
       <div className="status">{status}</div>
       <nav className="chips">

@@ -39,8 +39,4 @@ dialog .err { color:#dc2626; font-size:13px; min-height:1.2em; }
 .reclass .hint { margin:0; white-space:pre-wrap; }
 .auth { max-width:340px; margin:12vh auto; padding:24px; background:var(--card); border:1px solid var(--border); border-radius:12px; display:flex; flex-direction:column; gap:12px; }
 .auth h1 { text-align:center; margin-right:0; }
-.auth input { font:inherit; padding:9px 12px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); }
-.auth .err { color:#dc2626; font-size:13px; min-height:1.2em; }
 .auth .switch { font-size:13px; color:var(--muted); text-align:center; }
-.auth .switch a { color:var(--accent); cursor:pointer; }
-.who { font-size:13px; color:var(--muted); }
