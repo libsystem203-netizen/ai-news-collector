@@ -26,10 +26,10 @@
 ## 4. 사용자와 환경
 - 사용자: 본인 혼자
 - 실행 환경: 내 PC의 로컬 서버, 브라우저로 접속 (`http://127.0.0.1:8000`)
-- 로그인: 회원가입 + 아이디/비밀번호 방식을 유지 (혼자 쓰더라도 유지하기로 결정)
+- 로그인: Clerk를 사용한다 (혼자 쓰더라도 로그인은 유지). 회원가입·로그인 화면과 세션 관리는 Clerk가 처리한다.
 
 ## 5. 핵심 사용 흐름
-1. 앱을 열고 로그인(처음이면 회원가입)한다.
+1. 앱을 열면 Clerk 로그인 모달이 뜬다. 로그인(처음이면 회원가입)한다.
 2. '뉴스 가져오기'를 누른다. 앱이 RSS를 수집하고, 새 기사만 한국어로 번역·요약·분류한 뒤 목록을 보여준다.
 3. 카테고리 칩이나 소스 필터로 원하는 기사만 골라 본다.
 4. 저장하고 싶은 기사는 카드의 'Notion 저장'을 누른다.
@@ -38,9 +38,9 @@
 ## 6. 기능 요구사항
 
 ### 6.1 로그인
-- 회원가입, 로그인, 로그아웃을 제공한다.
-- 아이디는 영문/숫자/밑줄 3~32자, 비밀번호는 8자 이상.
-- 비밀번호는 scrypt로 해시해 저장하고, 세션은 30일 유효한 쿠키로 유지한다.
+- 회원가입, 로그인, 로그아웃은 Clerk가 제공한다. 로그아웃 상태에서는 Clerk 로그인 모달이 자동으로 열리고, 로그인 후 헤더의 사용자 버튼(`UserButton`)으로 계정을 관리한다.
+- 백엔드는 Clerk 세션 토큰(JWT)을 `__session` 쿠키 또는 `Authorization: Bearer`로 받아 RS256 서명·만료·발급자를 검증한다. 공개키(JWKS)는 `CLERK_PUBLISHABLE_KEY`에서 얻는다.
+- 비밀번호와 사용자 정보는 이 앱의 DB에 저장하지 않는다.
 - 로그인하지 않으면 뉴스·카테고리·소스·Notion 관련 API는 모두 401을 반환한다.
 
 ### 6.2 뉴스 수집
@@ -86,7 +86,7 @@
 - 토큰이나 데이터베이스 ID가 없으면 안내 메시지를 보여준다.
 
 ## 7. 비기능 요구사항
-- **보안**: 비밀번호 해시 저장, 세션 토큰은 해시로 저장, HttpOnly 쿠키. API 키·토큰은 `.env`에만 두며 코드와 화면에 노출하지 않는다.
+- **보안**: 인증은 Clerk에 위임하고 백엔드는 세션 JWT를 매 요청 검증한다. 이 앱은 비밀번호나 세션을 저장하지 않는다. API 키·토큰은 `.env`에만 두며 코드와 화면에 노출하지 않는다.
 - **비용**: 요약 결과 캐시, 새 기사만 호출, 가져오기당 최대 30건, 다시 분류는 최대 100건으로 제한.
 - **안정성**: 소스·기사 단위 실패가 전체 작업을 중단시키지 않는다.
 - **단순함**: 백엔드는 Python 서버 하나로 동작하고, 프론트(Next.js)는 `/api/*`를 rewrite로 이 서버에 연결한다.
@@ -95,13 +95,15 @@
 - 백엔드: Python, FastAPI, SQLite(`news.db`), `feedparser`
 - AI: Anthropic SDK (`ANTHROPIC_API_KEY`)
 - 프론트: Next.js(`web/`, App Router, TypeScript, Tailwind). 개발 시 `http://localhost:3000`, `/api/*`는 `next.config.ts`의 rewrite로 FastAPI(`127.0.0.1:8000`)에 전달. 기존 `static/index.html`은 Next.js 화면 이전이 끝날 때까지 유지
-- 환경변수: `ANTHROPIC_API_KEY`, `NEWS_MODEL`(선택), `NOTION_TOKEN`, `NOTION_DATABASE_ID`
-- 파일: `main.py`(API) · `collector.py`(RSS) · `summarizer.py`(Claude) · `notion.py` · `auth.py` · `db.py` · `feeds.json`(초기 소스) · `run.bat` · `README.md` · `.env.example`
+- 인증: Clerk (프론트 `@clerk/nextjs`, 백엔드 PyJWT)
+- 환경변수: `ANTHROPIC_API_KEY`, `NEWS_MODEL`(선택), `NOTION_TOKEN`, `NOTION_DATABASE_ID`, `CLERK_PUBLISHABLE_KEY`(백엔드), `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`·`CLERK_SECRET_KEY`(프론트 `web/.env.local`)
+- 파일: `main.py`(API) · `collector.py`(RSS) · `summarizer.py`(Claude) · `notion.py` · `auth.py`(Clerk JWT 검증) · `db.py` · `feeds.json`(초기 소스) · `run.bat` · `README.md` · `.env.example`
 
 ## 9. 현재 상태
 | 항목 | 상태 |
 |---|---|
-| 로그인, 수집, 중복 제거, 카테고리/소스 관리, Notion 저장의 API | 구현 완료, API 수준 테스트 통과 (Notion은 가짜 서버로 검증) |
+| 수집, 중복 제거, 카테고리/소스 관리, Notion 저장의 API | 구현 완료, API 수준 테스트 통과 (Notion은 가짜 서버로 검증) |
+| Clerk 로그인 (모달, 백엔드 JWT 검증) | 구현 완료, **실제 Clerk 키로 로그인 흐름은 미검증** |
 | Claude 번역·요약·분류, '다시 분류' | 구현 완료, **실제 API 키로는 미검증** |
 | Notion 저장 | **실제 워크스페이스로는 미검증** |
 | 브라우저 화면 | 스크립트 문법과 요소 ID만 정적 점검, **직접 열어 확인하지 못함** |
@@ -111,13 +113,14 @@
 - Anthropic 뉴스는 공식 RSS가 없어 기본 소스에서 제외했다.
 - 새로 만들거나 수정한 카테고리는 자동으로 기존 기사에 적용되지 않는다. '다시 분류'를 눌러야 한다.
 - 카테고리와 Notion 저장 기록은 로그인한 사용자 구분 없이 공유된다. 혼자 쓰므로 문제 없다.
+- 기존 `static/index.html`(FastAPI `/`)의 로그인은 Clerk 도입으로 동작하지 않는다. 화면은 `web/`을 사용한다.
 
 ## 11. 검증 계획 (남은 것)
 1. `.env`에 `ANTHROPIC_API_KEY`를 넣고 '뉴스 가져오기' → 카드에 한국어 제목·요약·카테고리가 붙는지 확인
 2. 같은 기사를 다시 가져와도 카드가 중복되지 않고 요약이 다시 호출되지 않는지 확인
 3. 카테고리를 추가·수정한 뒤 '다시 분류'로 기존 기사에 적용되는지 확인
 4. `NOTION_TOKEN`, `NOTION_DATABASE_ID`를 넣고 'Notion 저장'으로 페이지가 만들어지는지 확인
-5. 브라우저에서 로그인 → 카드 → 칩/필터 → 소스·카테고리 관리 창 흐름 확인
+5. 브라우저에서 Clerk 로그인(모달, 로그아웃 후 재진입 포함) → 카드 → 칩/필터 → 소스·카테고리 관리 창 흐름 확인
 
 ## 12. 향후 후보 (지금은 하지 않음)
 - 즐겨찾기/읽음 표시
