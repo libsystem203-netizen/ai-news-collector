@@ -1,8 +1,8 @@
-import sqlite3
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import psycopg
 from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).parent / ".env")  # before importing modules that read env vars
@@ -34,7 +34,7 @@ def news():
     conn = db.connect()
     try:
         rows = conn.execute(
-            "SELECT * FROM articles WHERE published >= ? ORDER BY published DESC", (cutoff,)
+            "SELECT * FROM articles WHERE published >= %s ORDER BY published DESC", (cutoff,)
         ).fetchall()
         cats = conn.execute(
             "SELECT id, name, description FROM categories ORDER BY position, id"
@@ -79,10 +79,10 @@ def save_to_notion(body: NotionSaveIn):
         )
     conn = db.connect()
     try:
-        done = conn.execute("SELECT page_url FROM notion_saves WHERE url=?", (body.url,)).fetchone()
+        done = conn.execute("SELECT page_url FROM notion_saves WHERE url=%s", (body.url,)).fetchone()
         if done:  # already saved: don't create a duplicate page
             return {"page_url": done["page_url"], "already": True}
-        r = conn.execute("SELECT * FROM articles WHERE url=?", (body.url,)).fetchone()
+        r = conn.execute("SELECT * FROM articles WHERE url=%s", (body.url,)).fetchone()
         if r is None:
             raise HTTPException(status_code=404, detail="기사를 찾을 수 없습니다.")
         article = {
@@ -99,7 +99,8 @@ def save_to_notion(body: NotionSaveIn):
         except notion.NotionError as e:
             raise HTTPException(status_code=e.status, detail=str(e))
         conn.execute(
-            "INSERT OR REPLACE INTO notion_saves(url, page_url, saved) VALUES (?,?,?)",
+            "INSERT INTO notion_saves(url, page_url, saved) VALUES (%s,%s,%s) "
+            "ON CONFLICT (url) DO UPDATE SET page_url=EXCLUDED.page_url, saved=EXCLUDED.saved",
             (body.url, page_url, int(time.time())),
         )
         conn.commit()
@@ -135,13 +136,14 @@ def add_category(body: CategoryIn):
         try:
             cur = conn.execute(
                 "INSERT INTO categories(name, description, position) "
-                "VALUES (?, ?, (SELECT COALESCE(MAX(position), -1) + 1 FROM categories))",
+                "VALUES (%s, %s, (SELECT COALESCE(MAX(position), -1) + 1 FROM categories)) RETURNING id",
                 (name, desc),
             )
-        except sqlite3.IntegrityError:
+            new_id = cur.fetchone()["id"]
+        except psycopg.errors.UniqueViolation:
             raise HTTPException(status_code=409, detail="이미 있는 카테고리 이름입니다.")
         conn.commit()
-        return {"id": cur.lastrowid, "name": name, "description": desc}
+        return {"id": new_id, "name": name, "description": desc}
     finally:
         conn.close()
 
@@ -151,17 +153,17 @@ def update_category(category_id: int, body: CategoryIn):
     name, desc = _clean_category(body)
     conn = db.connect()
     try:
-        old = conn.execute("SELECT name FROM categories WHERE id=?", (category_id,)).fetchone()
+        old = conn.execute("SELECT name FROM categories WHERE id=%s", (category_id,)).fetchone()
         if old is None:
             raise HTTPException(status_code=404, detail="카테고리를 찾을 수 없습니다.")
         try:
             conn.execute(
-                "UPDATE categories SET name=?, description=? WHERE id=?", (name, desc, category_id)
+                "UPDATE categories SET name=%s, description=%s WHERE id=%s", (name, desc, category_id)
             )
-        except sqlite3.IntegrityError:
+        except psycopg.errors.UniqueViolation:
             raise HTTPException(status_code=409, detail="이미 있는 카테고리 이름입니다.")
         if name != old["name"]:  # keep existing articles attached to the renamed category
-            conn.execute("UPDATE articles SET category=? WHERE category=?", (name, old["name"]))
+            conn.execute("UPDATE articles SET category=%s WHERE category=%s", (name, old["name"]))
         conn.commit()
         return {"id": category_id, "name": name, "description": desc}
     finally:
@@ -172,13 +174,13 @@ def update_category(category_id: int, body: CategoryIn):
 def delete_category(category_id: int):
     conn = db.connect()
     try:
-        old = conn.execute("SELECT name FROM categories WHERE id=?", (category_id,)).fetchone()
+        old = conn.execute("SELECT name FROM categories WHERE id=%s", (category_id,)).fetchone()
         if old is None:
             raise HTTPException(status_code=404, detail="카테고리를 찾을 수 없습니다.")
-        conn.execute("DELETE FROM categories WHERE id=?", (category_id,))
+        conn.execute("DELETE FROM categories WHERE id=%s", (category_id,))
         # articles in a deleted category fall back to "미분류"
         moved = conn.execute(
-            "UPDATE articles SET category=NULL WHERE category=?", (old["name"],)
+            "UPDATE articles SET category=NULL WHERE category=%s", (old["name"],)
         ).rowcount
         conn.commit()
         return {"deleted": old["name"], "unclassified": moved}
@@ -215,13 +217,14 @@ def add_feed(body: FeedIn):
         try:
             cur = conn.execute(
                 "INSERT INTO feeds(name, url, position) "
-                "VALUES (?, ?, (SELECT COALESCE(MAX(position), -1) + 1 FROM feeds))",
+                "VALUES (%s, %s, (SELECT COALESCE(MAX(position), -1) + 1 FROM feeds)) RETURNING id",
                 (name, url),
             )
-        except sqlite3.IntegrityError:
+            new_id = cur.fetchone()["id"]
+        except psycopg.errors.UniqueViolation:
             raise HTTPException(status_code=409, detail="이미 등록된 소스 이름 또는 주소입니다.")
         conn.commit()
-        return {"id": cur.lastrowid, "name": name, "url": url}
+        return {"id": new_id, "name": name, "url": url}
     finally:
         conn.close()
 
@@ -231,15 +234,15 @@ def update_feed(feed_id: int, body: FeedIn):
     name, url = _clean_feed(body)
     conn = db.connect()
     try:
-        old = conn.execute("SELECT name FROM feeds WHERE id=?", (feed_id,)).fetchone()
+        old = conn.execute("SELECT name FROM feeds WHERE id=%s", (feed_id,)).fetchone()
         if old is None:
             raise HTTPException(status_code=404, detail="소스를 찾을 수 없습니다.")
         try:
-            conn.execute("UPDATE feeds SET name=?, url=? WHERE id=?", (name, url, feed_id))
-        except sqlite3.IntegrityError:
+            conn.execute("UPDATE feeds SET name=%s, url=%s WHERE id=%s", (name, url, feed_id))
+        except psycopg.errors.UniqueViolation:
             raise HTTPException(status_code=409, detail="이미 등록된 소스 이름 또는 주소입니다.")
         if name != old["name"]:  # keep stored articles under the renamed source
-            conn.execute("UPDATE articles SET source=? WHERE source=?", (name, old["name"]))
+            conn.execute("UPDATE articles SET source=%s WHERE source=%s", (name, old["name"]))
         conn.commit()
         return {"id": feed_id, "name": name, "url": url}
     finally:
@@ -251,13 +254,13 @@ def delete_feed(feed_id: int, purge: bool = False):
     """Remove a source. Its stored articles are kept unless purge=true."""
     conn = db.connect()
     try:
-        old = conn.execute("SELECT name FROM feeds WHERE id=?", (feed_id,)).fetchone()
+        old = conn.execute("SELECT name FROM feeds WHERE id=%s", (feed_id,)).fetchone()
         if old is None:
             raise HTTPException(status_code=404, detail="소스를 찾을 수 없습니다.")
-        conn.execute("DELETE FROM feeds WHERE id=?", (feed_id,))
+        conn.execute("DELETE FROM feeds WHERE id=%s", (feed_id,))
         removed = 0
         if purge:
-            removed = conn.execute("DELETE FROM articles WHERE source=?", (old["name"],)).rowcount
+            removed = conn.execute("DELETE FROM articles WHERE source=%s", (old["name"],)).rowcount
         conn.commit()
         return {"deleted": old["name"], "articles_removed": removed}
     finally:
@@ -295,9 +298,10 @@ def reclassify(body: ReclassifyIn):
             raise HTTPException(status_code=400, detail="카테고리가 없습니다. 먼저 카테고리를 추가하세요.")
         where = "summary_ko IS NOT NULL" + (" AND category IS NULL" if body.scope == "unclassified" else "")
         rows = conn.execute(
-            f"SELECT url, title_ko, summary_ko FROM articles WHERE {where} ORDER BY published DESC LIMIT ?",
+            f"SELECT url, title_ko, summary_ko FROM articles WHERE {where} ORDER BY published DESC LIMIT %s",
             (MAX_RECLASSIFY,),
         ).fetchall()
+        conn.commit()  # don't sit in a transaction while Claude is working
         changed, errors = 0, []
         with ThreadPoolExecutor(max_workers=4) as pool:
             for url, category, err in pool.map(lambda r: _classify_row(r, cats), rows):
@@ -305,13 +309,14 @@ def reclassify(body: ReclassifyIn):
                     errors.append(err)
                     continue
                 cur = conn.execute(
-                    "UPDATE articles SET category=? WHERE url=? AND category IS NOT ?", (category, url, category)
+                    "UPDATE articles SET category=%s WHERE url=%s AND category IS DISTINCT FROM %s",
+                    (category, url, category),
                 )
                 changed += cur.rowcount
         conn.commit()
         remaining = conn.execute(
-            f"SELECT COUNT(*) FROM articles WHERE {where}"
-        ).fetchone()[0] if body.scope == "unclassified" else 0
+            f"SELECT COUNT(*) AS n FROM articles WHERE {where}"
+        ).fetchone()["n"] if body.scope == "unclassified" else 0
         return {"checked": len(rows), "changed": changed, "errors": errors, "limited": len(rows) == MAX_RECLASSIFY, "remaining": remaining}
     finally:
         conn.close()
@@ -327,32 +332,34 @@ def refresh():
     articles, errors = collector.collect(feeds)
     conn = db.connect()
     try:
-        before = conn.total_changes
-        conn.executemany(
-            "INSERT OR IGNORE INTO articles(url, source, title_en, content_en, published) "
-            "VALUES (:url, :source, :title_en, :content_en, :published)",
+        cur = conn.cursor()
+        cur.executemany(
+            "INSERT INTO articles(url, source, title_en, content_en, published) "
+            "VALUES (%(url)s, %(source)s, %(title_en)s, %(content_en)s, %(published)s) "
+            "ON CONFLICT (url) DO NOTHING",
             articles,
         )
-        new_count = conn.total_changes - before
+        new_count = cur.rowcount if articles else 0
         conn.commit()
 
         summarized = 0
         if summarizer.available():
             pending = conn.execute(
-                "SELECT * FROM articles WHERE summary_ko IS NULL ORDER BY published DESC LIMIT ?",
+                "SELECT * FROM articles WHERE summary_ko IS NULL ORDER BY published DESC LIMIT %s",
                 (MAX_SUMMARIES_PER_REFRESH,),
             ).fetchall()
             cats = [
                 (c["name"], c["description"])
                 for c in conn.execute("SELECT name, description FROM categories ORDER BY position, id")
             ]
+            conn.commit()  # don't sit in a transaction while Claude is working
             with ThreadPoolExecutor(max_workers=4) as pool:
                 for url, result, err in pool.map(lambda r: _summarize_row(r, cats), pending):
                     if err:
                         errors.append(err)
                     elif result:
                         conn.execute(
-                            "UPDATE articles SET title_ko=?, summary_ko=?, category=? WHERE url=?",
+                            "UPDATE articles SET title_ko=%s, summary_ko=%s, category=%s WHERE url=%s",
                             (result["title_ko"], result["summary_ko"], result["category"], url),
                         )
                         summarized += 1

@@ -11,6 +11,7 @@ copy .env.example .env
 
 | 변수 | 용도 |
 |---|---|
+| `DATABASE_URL` | Neon(PostgreSQL) 접속 문자열 (필수) |
 | `ANTHROPIC_API_KEY` | 번역·요약·분류 (없으면 원문 제목과 발췌만 표시) |
 | `NEWS_MODEL` | 사용할 모델 (선택, 기본 `claude-haiku-5-5`) |
 | `NOTION_TOKEN`, `NOTION_DATABASE_ID` | 'Notion 저장' 버튼 (선택) |
@@ -35,4 +36,4 @@ python -m uvicorn main:app --port 8000
 - **Notion 저장**: 카드의 버튼으로 선택한 뉴스를 저장합니다. 한 번 저장한 기사는 다시 저장되지 않습니다.
 
 ## 파일
-`main.py` API · `collector.py` RSS 수집 · `summarizer.py` Claude 호출 · `notion.py` Notion 저장 · `auth.py` 로그인 · `db.py` SQLite(`news.db`) · `static/index.html` 화면
+`main.py` API · `collector.py` RSS 수집 · `summarizer.py` Claude 호출 · `notion.py` Notion 저장 · `auth.py` 로그인 · `db.py` PostgreSQL(Neon) · `static/index.html` 화면

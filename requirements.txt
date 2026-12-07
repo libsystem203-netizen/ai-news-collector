@@ -4,3 +4,4 @@ feedparser
 anthropic
 python-dotenv
 pyjwt[crypto]
+psycopg[binary]

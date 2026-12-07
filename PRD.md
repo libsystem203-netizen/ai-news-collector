@@ -92,7 +92,7 @@
 - **단순함**: 백엔드는 Python 서버 하나로 동작하고, 프론트(Next.js)는 `/api/*`를 rewrite로 이 서버에 연결한다.
 
 ## 8. 기술 구성
-- 백엔드: Python, FastAPI, SQLite(`news.db`), `feedparser`
+- 백엔드: Python, FastAPI, PostgreSQL(Neon, `DATABASE_URL`), `feedparser`
 - AI: Anthropic SDK (`ANTHROPIC_API_KEY`)
 - 프론트: Next.js(`web/`, App Router, TypeScript, Tailwind). 개발 시 `http://localhost:3000`, `/api/*`는 `next.config.ts`의 rewrite로 FastAPI(`127.0.0.1:8000`)에 전달. 기존 `static/index.html`은 Next.js 화면 이전이 끝날 때까지 유지
 - 인증: Clerk (프론트 `@clerk/nextjs`, 백엔드 PyJWT)
