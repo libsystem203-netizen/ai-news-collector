@@ -59,6 +59,7 @@ def _fetch_one(feed: dict, limit: int) -> tuple[list[dict], str | None]:
             "title_en": _clean(e.get("title", "")),
             "content_en": _clean(body)[:6000],
             "published": published,
+            "author": _clean(e.get("author", "")),
         })
     return items, None
 

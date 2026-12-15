@@ -13,6 +13,7 @@ export const articles = pgTable(
     titleKo: text("title_ko"),
     summaryKo: text("summary_ko"),
     category: text(),
+    author: text().notNull().default(""), // 원문 작성자
   },
   (t) => [index("idx_published").on(t.published.desc())],
 );

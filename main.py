@@ -334,8 +334,8 @@ def refresh():
     try:
         cur = conn.cursor()
         cur.executemany(
-            "INSERT INTO articles(url, source, title_en, content_en, published) "
-            "VALUES (%(url)s, %(source)s, %(title_en)s, %(content_en)s, %(published)s) "
+            "INSERT INTO articles(url, source, title_en, content_en, published, author) "
+            "VALUES (%(url)s, %(source)s, %(title_en)s, %(content_en)s, %(published)s, %(author)s) "
             "ON CONFLICT (url) DO NOTHING",
             articles,
         )
